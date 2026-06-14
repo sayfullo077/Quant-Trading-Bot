@@ -1,0 +1,21 @@
+[Unit]
+Description=TradingBot — Telegram savdo/ta'lim boti
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Botni alohida tizim foydalanuvchisi ostida ishlatamiz (root EMAS — xavfsizlik)
+User=tradingbot
+Group=tradingbot
+WorkingDirectory=/opt/tradingbot
+# Dastur .env ni shu papkadan o'zi o'qiydi (python-dotenv) — EnvironmentFile shart emas
+ExecStart=/opt/tradingbot/.venv/bin/python main.py
+Restart=always
+RestartSec=5
+# Loglar: journalctl -u tradingbot -f
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

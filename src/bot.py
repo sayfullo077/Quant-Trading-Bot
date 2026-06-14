@@ -104,9 +104,12 @@ class TradingBot:
         return base
 
     async def cmd_start(self, message: Message, command: CommandObject | None = None) -> None:
-        await self.storage.track_user(
+        is_new = await self.storage.track_user(
             message.from_user.id, message.from_user.username, message.from_user.full_name
         )
+        # Yangi a'zo bo'lsa — adminlarga bildirishnoma (o'sish hissi).
+        if is_new and not self._is_admin(message.from_user.id):
+            await self._notify_new_user(message.from_user)
         # Kanaldan «Demo savdoni sinash» havolasi orqali kelgan bo'lsa — to'g'ri demo'ga.
         if command and command.args == "demo":
             await message.answer(
@@ -118,6 +121,22 @@ class TradingBot:
             self._main_text(message.from_user.id),
             reply_markup=self._main_kb(message.from_user.id),
         )
+
+    async def _notify_new_user(self, user) -> None:
+        total = await self.storage.user_count()
+        name = user.full_name or user.username or f"ID {user.id}"
+        uname = f"@{user.username}" if user.username else "—"
+        text = (
+            "🆕 <b>Yangi foydalanuvchi!</b>\n\n"
+            f"{name} ({uname})\n"
+            f"ID: <code>{user.id}</code>\n\n"
+            f"👥 Jami foydalanuvchilar: <b>{total}</b>"
+        )
+        for admin_id in self.config.admin_ids:
+            try:
+                await self.bot.send_message(int(admin_id), text)
+            except Exception as exc:
+                log.warning("Yangi user bildirishnomasi yuborilmadi (%s): %s", admin_id, exc)
 
     async def on_menu(self, cb: CallbackQuery) -> None:
         action = cb.data[5:]  # "menu:" dan keyin

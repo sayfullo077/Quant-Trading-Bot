@@ -44,8 +44,9 @@ def _menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [_b("💰 Balans", "dt:balance"), _b("📊 Pozitsiyalarim", "dt:positions")],
         [_b("📈 Sotib olish", "dt:buy"), _b("💹 Narxlar", "dt:prices")],
-        [_b("📜 Tarix", "dt:history"), _b("📖 O'rganish", "dt:edu:0")],
-        [_b("🔄 Hisobni tiklash", "dt:reset"), _b("🏠 Bosh menyu", "menu:home")],
+        [_b("📜 Tarix", "dt:history"), _b("🏆 Reyting", "dt:leaderboard")],
+        [_b("📖 O'rganish", "dt:edu:0"), _b("🔄 Hisobni tiklash", "dt:reset")],
+        [_b("🏠 Bosh menyu", "menu:home")],
     ])
 
 
@@ -164,6 +165,8 @@ class TradeUI:
             await self._history(cb, uid)
         elif action == "prices":
             await self._prices(cb)
+        elif action == "leaderboard":
+            await self._leaderboard(cb)
         elif action.startswith("edu:"):
             await self._edu(cb, int(action[4:]))
         elif action == "buy":
@@ -264,6 +267,29 @@ class TradeUI:
                 lines.append(f"<code>{sym.replace('/USDT',''):<5}</code>  —")
         lines.append(f"\n🕐 {_now()}")
         await self._safe_edit(cb, "\n".join(lines), _refresh_kb("dt:prices"))
+
+    # --- Reyting (gamifikatsiya) ---
+    async def _leaderboard(self, cb: CallbackQuery) -> None:
+        rows = await self.account.storage.demo_leaderboard(10)
+        if not rows:
+            await self._safe_edit(
+                cb,
+                "🏆 <b>Reyting hali bo'sh.</b>\nBirinchi savdoni yopgan kishi peshqadam bo'ladi!",
+                _menu(),
+            )
+            return
+        medals = ["🥇", "🥈", "🥉"]
+        lines = ["🏆 <b>Demo reyting — eng yaxshi treyderlar</b>\n"]
+        for i, r in enumerate(rows):
+            rank = medals[i] if i < 3 else f"<b>{i + 1}.</b>"
+            sign = "+" if r["pnl"] >= 0 else ""
+            wr = (r["wins"] / r["trades"] * 100) if r["trades"] else 0
+            lines.append(
+                f"{rank} {r['display']} — <b>{sign}${r['pnl']:,.2f}</b> "
+                f"({int(r['wins'])}/{int(r['trades'])}, {wr:.0f}%)"
+            )
+        lines.append(f"\n🕐 {_now()}\n<i>Yopilgan savdolar P&L bo'yicha</i>")
+        await self._safe_edit(cb, "\n".join(lines), _refresh_kb("dt:leaderboard"))
 
     # --- O'quv sahifalari ---
     async def _edu(self, cb: CallbackQuery, page: int) -> None:

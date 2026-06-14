@@ -222,14 +222,17 @@ class Storage:
     # --- Foydalanuvchilar ---
     async def track_user(
         self, user_id: int, username: str | None, full_name: str | None = None
-    ) -> None:
+    ) -> bool:
+        """Foydalanuvchini saqlaydi. YANGI bo'lsa True qaytaradi (xmax=0 hiylasi)."""
         async with self.pool.acquire() as con:
-            await con.execute(
+            row = await con.fetchrow(
                 "INSERT INTO users (user_id, username, full_name) VALUES ($1, $2, $3) "
                 "ON CONFLICT (user_id) DO UPDATE SET "
-                "username = EXCLUDED.username, full_name = EXCLUDED.full_name",
+                "username = EXCLUDED.username, full_name = EXCLUDED.full_name "
+                "RETURNING (xmax = 0) AS is_new",
                 user_id, username or "", full_name or "",
             )
+            return bool(row["is_new"])
 
     async def all_user_ids(self) -> list[int]:
         async with self.pool.acquire() as con:
@@ -459,6 +462,21 @@ class Storage:
                 "wins": wins,
                 "win_rate": (wins / total * 100) if total else 0.0,
             }
+
+    async def demo_leaderboard(self, limit: int = 10) -> list[dict]:
+        """Eng yaxshi demo treyderlar — yopilgan savdolar P&L bo'yicha."""
+        async with self.pool.acquire() as con:
+            rows = await con.fetch(
+                "SELECT dt.user_id, "
+                "COALESCE(NULLIF(u.full_name,''), NULLIF(u.username,''), 'ID ' || dt.user_id::text) AS display, "
+                "COUNT(*) AS trades, COALESCE(SUM(dt.pnl_usd),0) AS pnl, "
+                "SUM(CASE WHEN dt.pnl_usd > 0 THEN 1 ELSE 0 END) AS wins "
+                "FROM demo_trades dt LEFT JOIN users u ON u.user_id = dt.user_id "
+                "GROUP BY dt.user_id, u.full_name, u.username "
+                "ORDER BY pnl DESC LIMIT $1",
+                limit,
+            )
+            return [dict(r) for r in rows]
 
     async def demo_reset(self, user_id: int, start_balance: float) -> None:
         async with self.pool.acquire() as con:
