@@ -1,5 +1,6 @@
 """Telegram bot — aiogram 3.x. Demo/real savdoni boshqarish va kuzatish oynangiz."""
 import logging
+from html import escape
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
@@ -124,8 +125,9 @@ class TradingBot:
 
     async def _notify_new_user(self, user) -> None:
         total = await self.storage.user_count()
-        name = user.full_name or user.username or f"ID {user.id}"
-        uname = f"@{user.username}" if user.username else "—"
+        # Foydalanuvchi ismi/username HTML'ni buzmasligi uchun escape qilamiz.
+        name = escape(user.full_name or user.username or f"ID {user.id}")
+        uname = f"@{escape(user.username)}" if user.username else "—"
         text = (
             "🆕 <b>Yangi foydalanuvchi!</b>\n\n"
             f"{name} ({uname})\n"

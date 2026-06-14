@@ -12,6 +12,7 @@ CRUD kiritishlar uchun aiogram FSM ishlatiladi.
 from __future__ import annotations
 
 import logging
+from html import escape
 
 from aiogram import Router, F
 from aiogram.filters import Command
@@ -363,8 +364,8 @@ class Admin:
             return
         premium = await self.storage.is_premium(uid)
         dstats = await self.storage.demo_stats(uid)
-        name = u["full_name"] or u["username"] or f"ID {uid}"
-        uname = f"@{u['username']}" if u["username"] else "(username yo'q)"
+        name = escape(u["full_name"] or u["username"] or f"ID {uid}")
+        uname = f"@{escape(u['username'])}" if u["username"] else "(username yo'q)"
         status = "🚫 Banlangan" if u["is_blocked"] else "✅ Faol"
         text = (
             f"👤 <b>{name}</b>\n\n"

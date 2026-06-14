@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
+from html import escape
 
 from aiogram import Router, F
 from aiogram.exceptions import TelegramBadRequest
@@ -285,7 +286,7 @@ class TradeUI:
             sign = "+" if r["pnl"] >= 0 else ""
             wr = (r["wins"] / r["trades"] * 100) if r["trades"] else 0
             lines.append(
-                f"{rank} {r['display']} — <b>{sign}${r['pnl']:,.2f}</b> "
+                f"{rank} {escape(r['display'])} — <b>{sign}${r['pnl']:,.2f}</b> "
                 f"({int(r['wins'])}/{int(r['trades'])}, {wr:.0f}%)"
             )
         lines.append(f"\n🕐 {_now()}\n<i>Yopilgan savdolar P&L bo'yicha</i>")
