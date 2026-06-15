@@ -164,6 +164,7 @@ class Trader:
             upnl = (price - pos["entry_price"]) / pos["entry_price"] * 100
             details.append(
                 {"symbol": symbol, "value": value, "entry": pos["entry_price"],
+                 "upnl_usd": value - pos["cost_usd"],
                  "price": price, "upnl_pct": upnl}
             )
         return {
