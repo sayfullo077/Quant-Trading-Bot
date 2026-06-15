@@ -96,6 +96,10 @@ class Config:
         "DATABASE_URL", "postgresql://postgres@localhost:5432/tradingbot"
     )
 
+    # Loglar va savdo jurnali (tahlil uchun)
+    log_dir: str = os.getenv("LOG_DIR", "logs")
+    journal_enabled: bool = os.getenv("JOURNAL_ENABLED", "true").lower() == "true"
+
     @property
     def is_live(self) -> bool:
         return self.mode == "live"

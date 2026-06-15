@@ -227,12 +227,22 @@ class TradingBot:
         return f"{emoji} {e.symbol}: {e.detail}"
 
     async def _scheduled_step(self) -> None:
-        if not self.trading_on:
-            return
-        events = await self.trader.step()
-        for e in events:
-            if e.kind in ("OPEN", "CLOSE"):
-                await self.bot.send_message(self.config.telegram_chat_id, self._format_event(e))
+        if self.trading_on:
+            events = await self.trader.step()
+            for e in events:
+                if e.kind in ("OPEN", "CLOSE"):
+                    await self.bot.send_message(self.config.telegram_chat_id, self._format_event(e))
+        # Har siklda kapital (equity) holatini yozamiz — o'sishni kuzatish uchun.
+        try:
+            pv = await self.trader.portfolio_value()
+            await self.storage.record_equity(pv["total"])
+            if self.trader.journal:
+                self.trader.journal.write(
+                    type="equity", total=round(pv["total"], 2),
+                    cash=round(pv["cash"], 2), open_positions=len(pv["positions"]),
+                )
+        except Exception as exc:
+            log.warning("Equity yozishda xato: %s", exc)
 
     async def run(self) -> None:
         await self.trader.storage.init()

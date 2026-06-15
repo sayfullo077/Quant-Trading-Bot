@@ -5,3 +5,4 @@ aiogram>=3.13.0
 APScheduler>=3.10.0
 python-dotenv>=1.0.0
 asyncpg>=0.30.0
+reportlab>=4.0.0

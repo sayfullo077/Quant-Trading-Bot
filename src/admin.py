@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 from html import escape
+from datetime import datetime, timedelta, timezone
 
 from aiogram import Router, F
 from aiogram.filters import Command
@@ -23,7 +24,10 @@ from aiogram.types import (
     CallbackQuery,
     InlineKeyboardMarkup,
     InlineKeyboardButton,
+    BufferedInputFile,
 )
+
+from .report import build_report
 
 log = logging.getLogger("admin")
 
@@ -50,6 +54,10 @@ class MessageUser(StatesGroup):
     text = State()  # state data: target_id
 
 
+class ReportRange(StatesGroup):
+    dates = State()  # ixtiyoriy oraliq: YYYY-MM-DD YYYY-MM-DD
+
+
 USERS_PER_PAGE = 5
 
 
@@ -64,9 +72,9 @@ def _btn(text: str, data: str) -> InlineKeyboardButton:
 def _main_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [_btn("📊 Statistika", "adm:stats"), _btn("👥 Userlar", "adm:users:0")],
-        [_btn("🤖 Bot savdosi", "adm:trading"), _btn("⭐ Premium", "adm:premium")],
-        [_btn("🧠 AI sozlamalari", "adm:ai"), _btn("📢 Broadcast", "adm:broadcast")],
-        [_btn("⚙️ Sozlamalar", "adm:settings")],
+        [_btn("🤖 Bot savdosi", "adm:trading"), _btn("📄 PDF hisobot", "adm:report")],
+        [_btn("⭐ Premium", "adm:premium"), _btn("🧠 AI sozlamalari", "adm:ai")],
+        [_btn("📢 Broadcast", "adm:broadcast"), _btn("⚙️ Sozlamalar", "adm:settings")],
         [_btn("🏠 Bosh menyu", "menu:home")],
     ])
 
@@ -101,6 +109,7 @@ class Admin:
         self.router.message(Broadcast.text)(self.broadcast_text)
         self.router.message(EditAI.value)(self.edit_ai_value)
         self.router.message(MessageUser.text)(self.message_user_text)
+        self.router.message(ReportRange.dates)(self.report_range_text)
 
     async def cmd_admin(self, message: Message) -> None:
         if not self._is_admin(message.from_user.id):
@@ -167,6 +176,17 @@ class Admin:
             await self._show_settings(cb)
         elif action == "trading":
             await self._show_trading(cb)
+        elif action == "report":
+            await self._report_menu(cb)
+        elif action.startswith("report:"):
+            await self._send_period_report(cb, action.split(":")[1])
+        elif action == "report_custom":
+            await state.set_state(ReportRange.dates)
+            await cb.message.edit_text(
+                "📄 Oraliqni yuboring:\n<code>YYYY-MM-DD YYYY-MM-DD</code>\n"
+                "Masalan: <code>2026-06-01 2026-06-14</code>",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[_btn("⬅️ Bekor", "adm:report")]]),
+            )
         elif action.startswith("users:"):
             await self._show_users(cb, int(action.split(":")[1]))
         elif action.startswith("user:"):
@@ -281,33 +301,68 @@ class Admin:
         ])
         await cb.message.edit_text(text, reply_markup=kb)
 
-    # ============ Bot savdosi (avtonom trader) ============
+    # ============ Bot savdosi (avtonom trader) — natija paneli ============
     async def _show_trading(self, cb: CallbackQuery, note: str = "") -> None:
+        cfg = self.parent.config
         pv = await self.parent.trader.portfolio_value()
         st = await self.storage.stats()
+        eq = await self.storage.equity_overview()
+
+        start = cfg.paper_start_balance
+        total = pv["total"]
+        net = total - start                      # umumiy sof natija
+        net_pct = (net / start * 100) if start else 0
+        realized = st["total_pnl_usd"]           # yopilgan savdolardan
+        unrealized = net - realized              # ochiq pozitsiyalardan
+        emoji = "🟢" if net >= 0 else "🔴"
+        sign = "+" if net >= 0 else ""
+        rs = "+" if realized >= 0 else ""
+        us = "+" if unrealized >= 0 else ""
         state = "🟢 yoqilgan" if self.parent.trading_on else "🔴 to'xtatilgan"
+        mode = "REAL" if cfg.is_live else "DEMO"
+        strat = (f"HMA{cfg.hma_fast}/{cfg.hma_slow}" if cfg.strategy == "hma"
+                 else f"EMA{cfg.ema_fast}/{cfg.ema_slow}")
+
         lines = [
-            "🤖 <b>Bot savdosi (avtonom)</b>\n",
-            f"Holat: {state}",
-            f"Portfel: <b>${pv['total']:,.2f}</b> (cash ${pv['cash']:,.2f})",
-            f"Savdolar: {st['total_trades']} | G'alaba {st['win_rate']:.0f}% | P&L ${st['total_pnl_usd']:,.2f}",
+            f"🤖 <b>Bot savdosi (avtonom) — {mode}</b>\n",
+            f"Holat: {state}  |  {strat}+RSI{cfg.rsi_period}, {cfg.timeframe}\n",
+            f"💰 Boshlang'ich: <b>${start:,.2f}</b>",
+            f"💼 Joriy qiymat: <b>${total:,.2f}</b>",
+            f"{emoji} <b>Sof natija: {sign}${net:,.2f} ({sign}{net_pct:.2f}%)</b>",
+            f"   • Realized (yopilgan): {rs}${realized:,.2f}",
+            f"   • Unrealized (ochiq): {us}${unrealized:,.2f}\n",
+            f"📊 Savdolar: {st['total_trades']} | G'alaba: {st['win_rate']:.0f}%",
         ]
+        if st["total_trades"]:
+            lines.append(f"   Eng yaxshi: +{st['best_pct']:.1f}% | Eng yomon: {st['worst_pct']:.1f}%")
+        if eq:
+            lines.append(
+                f"📈 Eng yuqori: ${eq['peak']:,.2f} | Eng past: ${eq['low']:,.2f}"
+                f"\n🗓 Kuzatuv boshlangani: {eq['since']}"
+            )
         if pv["positions"]:
             lines.append("\n<b>Ochiq pozitsiyalar:</b>")
             for d in pv["positions"]:
-                mark = "+" if d["upnl_pct"] >= 0 else ""
-                lines.append(f"• {d['symbol']}: {mark}{d['upnl_pct']:.2f}%")
-        else:
-            lines.append("\nOchiq pozitsiya yo'q.")
+                m = "+" if d["upnl_pct"] >= 0 else ""
+                lines.append(f"• {d['symbol']}: {m}{d['upnl_pct']:.2f}% ({m}${d['upnl_usd']:,.2f})")
         if note:
             lines.append(f"\n{note}")
+
         toggle = "⏸ To'xtatish" if self.parent.trading_on else "▶️ Yoqish"
         kb = InlineKeyboardMarkup(inline_keyboard=[
-            [_btn("🔍 Hozir skan", "adm:scan"), _btn(toggle, "adm:toggle_trading")],
-            [_btn("📜 Savdolar tarixi", "adm:bottrades")],
+            [_btn("🔄 Yangilash", "adm:trading"), _btn("🔍 Hozir skan", "adm:scan")],
+            [_btn(toggle, "adm:toggle_trading"), _btn("📜 Savdolar", "adm:bottrades")],
             [_btn("⬅️ Orqaga", "adm:home")],
         ])
-        await cb.message.edit_text("\n".join(lines), reply_markup=kb)
+        await self._safe_edit(cb, "\n".join(lines), kb)
+
+    async def _safe_edit(self, cb: CallbackQuery, text: str, kb: InlineKeyboardMarkup) -> None:
+        from aiogram.exceptions import TelegramBadRequest
+        try:
+            await cb.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest as exc:
+            if "not modified" not in str(exc):
+                raise
 
     async def _show_bottrades(self, cb: CallbackQuery) -> None:
         rows = await self.storage.recent_trades(limit=10)
@@ -327,6 +382,61 @@ class Admin:
             "\n".join(lines),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[_btn("⬅️ Orqaga", "adm:trading")]]),
         )
+
+    # ============ PDF hisobot ============
+    async def _report_menu(self, cb: CallbackQuery) -> None:
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [_btn("📅 Kunlik", "adm:report:daily"), _btn("📆 Haftalik", "adm:report:weekly")],
+            [_btn("🗓 Oylik", "adm:report:monthly"), _btn("📚 Barchasi", "adm:report:all")],
+            [_btn("🔢 Vaqt oralig'i", "adm:report_custom")],
+            [_btn("⬅️ Orqaga", "adm:home")],
+        ])
+        await cb.message.edit_text(
+            "📄 <b>PDF hisobot</b>\nQaysi davr uchun hisobot kerak?", reply_markup=kb
+        )
+
+    async def _send_period_report(self, cb: CallbackQuery, period: str) -> None:
+        now = datetime.now(timezone.utc)
+        ranges = {
+            "daily": (now - timedelta(days=1), now, "Kunlik (oxirgi 24 soat)"),
+            "weekly": (now - timedelta(days=7), now, "Haftalik (oxirgi 7 kun)"),
+            "monthly": (now - timedelta(days=30), now, "Oylik (oxirgi 30 kun)"),
+            "all": (None, None, "Barcha vaqt"),
+        }
+        start, end, label = ranges.get(period, ranges["all"])
+        await cb.answer("Hisobot tayyorlanmoqda...")
+        await self._build_and_send(cb.bot, cb.from_user.id, start, end, label)
+        await self._report_menu(cb)
+
+    async def report_range_text(self, m: Message, state: FSMContext) -> None:
+        await state.clear()
+        try:
+            a, b = m.text.split()
+            start = datetime.strptime(a, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            end = datetime.strptime(b, "%Y-%m-%d").replace(
+                hour=23, minute=59, second=59, tzinfo=timezone.utc
+            )
+        except (ValueError, IndexError):
+            await m.answer(
+                "Format noto'g'ri. Misol: <code>2026-06-01 2026-06-14</code>",
+                reply_markup=_main_menu(),
+            )
+            return
+        await m.answer("Hisobot tayyorlanmoqda...")
+        await self._build_and_send(m.bot, m.from_user.id, start, end, f"{a} — {b}")
+        await m.answer("Tayyor.", reply_markup=_main_menu())
+
+    async def _build_and_send(self, bot, target_id: int, start, end, label: str) -> None:
+        trades = await self.storage.trades_between(start, end)
+        equity = await self.storage.equity_between(start, end)
+        start_bal = equity[0]["equity"] if equity else self.parent.config.paper_start_balance
+        try:
+            pdf = build_report(label, trades, equity, start_bal)
+            fname = f"hisobot_{datetime.now():%Y%m%d_%H%M}.pdf"
+            await bot.send_document(target_id, BufferedInputFile(pdf, filename=fname))
+        except Exception as exc:
+            log.error("PDF hisobot xatosi: %s", exc)
+            await bot.send_message(target_id, f"❌ Hisobot yaratilmadi: {exc}")
 
     # ============ Foydalanuvchilar bo'limi ============
     async def _show_users(self, cb: CallbackQuery, page: int) -> None:

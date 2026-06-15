@@ -45,6 +45,13 @@ CREATE TABLE IF NOT EXISTS account (
     cash  DOUBLE PRECISION NOT NULL
 );
 
+-- Bot avtonom hisobining kapital (equity) tarixi — o'sishni kuzatish uchun
+CREATE TABLE IF NOT EXISTS equity_snapshots (
+    id      SERIAL PRIMARY KEY,
+    ts      TIMESTAMPTZ DEFAULT NOW(),
+    equity  DOUBLE PRECISION NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS users (
     user_id     BIGINT PRIMARY KEY,
     username    TEXT,
@@ -209,7 +216,8 @@ class Storage:
         async with self.pool.acquire() as con:
             row = await con.fetchrow(
                 "SELECT COUNT(*) AS total, COALESCE(SUM(pnl_usd),0) AS pnl, "
-                "COALESCE(SUM(CASE WHEN pnl_usd > 0 THEN 1 ELSE 0 END),0) AS wins FROM trades"
+                "COALESCE(SUM(CASE WHEN pnl_usd > 0 THEN 1 ELSE 0 END),0) AS wins, "
+                "MAX(pnl_pct) AS best, MIN(pnl_pct) AS worst FROM trades"
             )
             total, pnl, wins = int(row["total"]), float(row["pnl"]), int(row["wins"])
             return {
@@ -217,6 +225,52 @@ class Storage:
                 "total_pnl_usd": pnl,
                 "wins": wins,
                 "win_rate": (wins / total * 100) if total else 0.0,
+                "best_pct": float(row["best"]) if row["best"] is not None else 0.0,
+                "worst_pct": float(row["worst"]) if row["worst"] is not None else 0.0,
+            }
+
+    # --- Hisobot uchun davr bo'yicha so'rovlar ---
+    async def trades_between(self, start, end) -> list[dict]:
+        """Berilgan davrдаги yopilgan savdolar (start/end None bo'lsa — chegarasiz)."""
+        async with self.pool.acquire() as con:
+            rows = await con.fetch(
+                "SELECT to_char(closed_at, 'YYYY-MM-DD HH24:MI') AS closed_at, "
+                "symbol, entry_price, exit_price, pnl_usd, pnl_pct, reason "
+                "FROM trades WHERE ($1::timestamptz IS NULL OR closed_at >= $1) "
+                "AND ($2::timestamptz IS NULL OR closed_at <= $2) ORDER BY id",
+                start, end,
+            )
+            return [dict(r) for r in rows]
+
+    async def equity_between(self, start, end) -> list[dict]:
+        async with self.pool.acquire() as con:
+            rows = await con.fetch(
+                "SELECT to_char(ts, 'YYYY-MM-DD HH24:MI') AS ts, equity "
+                "FROM equity_snapshots WHERE ($1::timestamptz IS NULL OR ts >= $1) "
+                "AND ($2::timestamptz IS NULL OR ts <= $2) ORDER BY id",
+                start, end,
+            )
+            return [dict(r) for r in rows]
+
+    # --- Bot kapitali (equity) kuzatuvi ---
+    async def record_equity(self, equity: float) -> None:
+        async with self.pool.acquire() as con:
+            await con.execute("INSERT INTO equity_snapshots (equity) VALUES ($1)", equity)
+
+    async def equity_overview(self) -> dict | None:
+        async with self.pool.acquire() as con:
+            row = await con.fetchrow(
+                "SELECT COUNT(*) AS n, "
+                "to_char(MIN(ts), 'YYYY-MM-DD') AS since, "
+                "MAX(equity) AS peak, MIN(equity) AS low FROM equity_snapshots"
+            )
+            if not row or not row["n"]:
+                return None
+            return {
+                "count": int(row["n"]),
+                "since": row["since"],
+                "peak": float(row["peak"]),
+                "low": float(row["low"]),
             }
 
     # --- Foydalanuvchilar ---

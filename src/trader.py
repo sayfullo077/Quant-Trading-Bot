@@ -34,11 +34,16 @@ class TradeEvent:
 
 
 class Trader:
-    def __init__(self, config, engine: Engine, broker: Broker, storage: Storage):
+    def __init__(self, config, engine: Engine, broker: Broker, storage: Storage, journal=None):
         self.config = config
         self.engine = engine
         self.broker = broker
         self.storage = storage
+        self.journal = journal  # TradeJournal yoki None
+
+    def _jw(self, **record) -> None:
+        if self.journal:
+            self.journal.write(**record)
 
     async def sync_cash(self) -> None:
         """Paper rejimda DB'dagi balansni brokerga yuklaydi (qayta ishga tushganda saqlanadi)."""
@@ -59,6 +64,13 @@ class Trader:
             try:
                 signal = self.engine.check_symbol(symbol, self.config.timeframe)
                 await self.storage.save_signal(signal) if signal.is_actionable else None
+                # Har qarorni jurnalga yozamiz (tahlil uchun — HOLD ham muhim).
+                self._jw(
+                    type="signal", symbol=symbol, action=signal.action,
+                    price=round(signal.price, 4), rsi=round(signal.rsi, 1),
+                    fast=round(signal.ema_fast, 4), slow=round(signal.ema_slow, 4),
+                    strategy=self.config.strategy, reason=signal.reason,
+                )
                 pos = positions.get(symbol)
 
                 # 1) Ochiq pozitsiya bo'lsa — avval SL/TP ni tekshiramiz.
@@ -66,6 +78,11 @@ class Trader:
                     ev = await self._check_exit(symbol, pos, signal)
                     if ev:
                         events.append(ev)
+                        self._jw(
+                            type="close", symbol=symbol, price=round(ev.price, 4),
+                            pnl_usd=round(ev.pnl_usd, 2), pnl_pct=round(ev.pnl_pct, 2),
+                            reason=ev.detail,
+                        )
                     continue
 
                 # 2) Pozitsiya yo'q — BUY signali bo'lsa ochishni ko'rib chiqamiz.
@@ -74,8 +91,12 @@ class Trader:
                     events.append(ev)
                     if ev.kind == "OPEN":
                         positions[symbol] = True  # hisobni yangilab turamiz
+                        self._jw(type="open", symbol=symbol, price=round(ev.price, 4), detail=ev.detail)
+                    elif ev.kind == "SKIP":
+                        self._jw(type="skip", symbol=symbol, reason=ev.detail)
             except Exception as exc:
                 log.error("%s savdosida xato: %s", symbol, exc)
+                self._jw(type="error", symbol=symbol, error=str(exc))
 
         await self._persist_cash()
         return events
