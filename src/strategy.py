@@ -48,6 +48,7 @@ class StrategyParams:
     rsi_oversold: float = 30
     rsi_threshold: float = 52   # faqat hma uchun
     linreg_length: int = 50     # faqat hma uchun
+    adx_min: float = 0          # 0 = o'chiq; 20-25 = faqat kuchli trendда savdo (anti-chop)
 
 
 def _lines(df: pd.DataFrame, params: StrategyParams):
@@ -83,6 +84,11 @@ def compute_signals(
     else:
         entries = cross_up & (rsi < params.rsi_overbought)
         exits = cross_dn & (rsi > params.rsi_oversold)
+
+    # Anti-chop filtri: faqat trend KUCHLI bo'lganda kiramiz (whipsaw kamayadi).
+    if params.adx_min > 0:
+        adx_series = indicators.adx(df, 14)
+        entries = entries & (adx_series > params.adx_min)
 
     return entries.fillna(False), exits.fillna(False)
 

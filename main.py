@@ -56,6 +56,7 @@ def build_trader() -> Trader:
         rsi_oversold=config.rsi_oversold,
         rsi_threshold=config.rsi_threshold,
         linreg_length=config.linreg_length,
+        adx_min=config.adx_min,
     )
     engine = Engine(market, storage, params)
     broker = build_broker(config, market)

@@ -24,6 +24,7 @@ def simulate(symbol: str, timeframe: str) -> None:
         rsi_period=config.rsi_period, rsi_overbought=config.rsi_overbought,
         rsi_oversold=config.rsi_oversold,
         rsi_threshold=config.rsi_threshold, linreg_length=config.linreg_length,
+        adx_min=config.adx_min,
     )
     market = Market(config.exchange)
     print(f"Tarixiy ma'lumot yuklanmoqda: {symbol} {timeframe} ...")

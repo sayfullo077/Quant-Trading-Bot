@@ -67,6 +67,7 @@ class Config:
     rsi_oversold: float = float(os.getenv("RSI_OVERSOLD", "30"))
     rsi_threshold: float = float(os.getenv("RSI_THRESHOLD", "52"))  # hma uchun
     linreg_length: int = int(os.getenv("LINREG_LENGTH", "50"))       # hma uchun
+    adx_min: float = float(os.getenv("ADX_MIN", "0"))  # 0=o'chiq, 20-25=anti-chop filtri
 
     # --- Savdo rejimi ---
     # "paper" = soxta pul, real narx (demo).  "live" = real pul (ehtiyot bo'ling!)

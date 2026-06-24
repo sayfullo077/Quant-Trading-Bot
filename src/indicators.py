@@ -82,3 +82,27 @@ def atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
         [high - low, (high - prev_close).abs(), (low - prev_close).abs()], axis=1
     ).max(axis=1)
     return true_range.ewm(alpha=1 / period, adjust=False).mean()
+
+
+def adx(df: pd.DataFrame, period: int = 14) -> pd.Series:
+    """ADX — trend KUCHINI o'lchaydi (yo'nalishni emas).
+
+    ADX > 25 → kuchli trend (savdoga yaxshi). ADX < 20 → tinch bozor (chop,
+    whipsaw xavfi — savdo qilmaslik ma'qul). Wilder usuli.
+    """
+    high, low, close = df["high"], df["low"], df["close"]
+    up = high.diff()
+    down = -low.diff()
+    plus_dm = ((up > down) & (up > 0)) * up
+    minus_dm = ((down > up) & (down > 0)) * down
+
+    prev_close = close.shift(1)
+    tr = pd.concat(
+        [high - low, (high - prev_close).abs(), (low - prev_close).abs()], axis=1
+    ).max(axis=1)
+    atr_ = tr.ewm(alpha=1 / period, adjust=False).mean().replace(0, 1e-10)
+
+    plus_di = 100 * plus_dm.ewm(alpha=1 / period, adjust=False).mean() / atr_
+    minus_di = 100 * minus_dm.ewm(alpha=1 / period, adjust=False).mean() / atr_
+    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, 1e-10)
+    return dx.ewm(alpha=1 / period, adjust=False).mean()
